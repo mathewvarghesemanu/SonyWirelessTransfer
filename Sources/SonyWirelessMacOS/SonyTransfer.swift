@@ -68,6 +68,7 @@ struct SonyTransfer: Sendable {
         from ipAddress: String,
         destinationPath: String,
         organizeByDate: Bool = false,
+        newestFirst: Bool = true,
         progress: (@Sendable (String) -> Void)? = nil,
         progressUpdate: (@Sendable (TransferProgressSnapshot) -> Void)? = nil,
         firstDownloadedFile: (@Sendable (SonyCameraIdentity) -> Void)? = nil,
@@ -80,6 +81,7 @@ struct SonyTransfer: Sendable {
                     from: ipAddress,
                     destinationPath: destinationPath,
                     organizeByDate: organizeByDate,
+                    newestFirst: newestFirst,
                     progress: progress,
                     progressUpdate: progressUpdate,
                     firstDownloadedFile: firstDownloadedFile,
@@ -96,6 +98,7 @@ struct SonyTransfer: Sendable {
         from ipAddress: String,
         destinationPath: String,
         organizeByDate: Bool,
+        newestFirst: Bool,
         progress: (@Sendable (String) -> Void)?,
         progressUpdate: (@Sendable (TransferProgressSnapshot) -> Void)?,
         firstDownloadedFile: (@Sendable (SonyCameraIdentity) -> Void)?,
@@ -154,7 +157,8 @@ struct SonyTransfer: Sendable {
         progress?("PTP session opened.")
         _ = try client.getDeviceInfo()
         progress?("Camera device info read.")
-        let mediaObjects = try client.listMediaObjects()
+        let mediaObjects = Self.ordered(try client.listMediaObjects(), newestFirst: newestFirst)
+        progress?(newestFirst ? "Downloading newest photos first." : "Downloading oldest photos first.")
         progress?("Found \(mediaObjects.count) transferable media object(s).")
         progressUpdate?(.init(
             phase: .listing,
@@ -324,6 +328,17 @@ struct SonyTransfer: Sendable {
         }
 
         try FileManager.default.setAttributes(attributes, ofItemAtPath: url.path)
+    }
+
+    /// Sorts by capture date (camera handle as tie-break, since handles grow with each shot).
+    private static func ordered(_ objects: [SonyObjectInfo], newestFirst: Bool) -> [SonyObjectInfo] {
+        let sorted = objects.sorted { lhs, rhs in
+            let lhsDate = lhs.captureDate ?? lhs.modificationDate ?? .distantPast
+            let rhsDate = rhs.captureDate ?? rhs.modificationDate ?? .distantPast
+            if lhsDate != rhsDate { return lhsDate < rhsDate }
+            return lhs.handle < rhs.handle
+        }
+        return newestFirst ? sorted.reversed() : sorted
     }
 
     private static func dateFolderName(for date: Date) -> String {

@@ -20,6 +20,7 @@ Tested with a Sony A6400 (ILCE-6400). Other Sony cameras that pair over USB in M
 - Basic mode (default): one screen that pairs on its own when the camera is plugged in over USB (MTP), waits for Send to Computer, shows a progress ring with time left and a preview of the latest photo, and posts a notification when done
 - Automatically resumes after the camera drops off Wi-Fi; files already on the Mac are skipped
 - Advanced mode (switch at the top of the window or in Settings) keeps the manual IP, receiver controls, logs and unpairing
+- Downloads the newest photos first by default (Settings → "Newest photos first"; turn off to download from the start)
 - Optional "Organize by date" setting saves into `Images/yyyy-MM-dd` folders
 - Builds as a macOS app bundle and disk image (signed and notarized when a Developer ID is available)
 

@@ -40,6 +40,11 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Downloads the most recent shots first so they can be edited while older ones load.
+    @Published var newestFirst: Bool {
+        didSet { UserDefaults.standard.set(newestFirst, forKey: Keys.newestFirst) }
+    }
+
     /// Saves files into yyyy-MM-dd subfolders by capture date.
     @Published var organizeByDate: Bool {
         didSet { UserDefaults.standard.set(organizeByDate, forKey: Keys.organizeByDate) }
@@ -222,6 +227,7 @@ final class AppModel: ObservableObject {
         isRegistrationComplete = defaults.object(forKey: Keys.isRegistrationComplete) as? Bool ?? false
         isAdvancedMode = defaults.object(forKey: Keys.isAdvancedMode) as? Bool ?? false
         organizeByDate = defaults.object(forKey: Keys.organizeByDate) as? Bool ?? false
+        newestFirst = defaults.object(forKey: Keys.newestFirst) as? Bool ?? true
         launchAtLoginEnabled = LaunchAtLoginManager.isEnabled()
         knownCamera = Self.loadKnownCamera()
         refreshStatusTexts()
@@ -703,6 +709,7 @@ final class AppModel: ObservableObject {
             from: ipAddress,
             destinationPath: destinationPath,
             organizeByDate: organizeByDate,
+            newestFirst: newestFirst,
             progress: { [weak self] message in
                 Task { @MainActor [weak self] in
                     self?.appendLog(message)
@@ -1174,5 +1181,6 @@ final class AppModel: ObservableObject {
         static let knownCamera = "knownCamera"
         static let isAdvancedMode = "isAdvancedMode"
         static let organizeByDate = "organizeByDate"
+        static let newestFirst = "newestFirst"
     }
 }

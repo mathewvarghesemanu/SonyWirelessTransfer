@@ -32,6 +32,15 @@ struct SettingsView: View {
 
             Divider()
 
+            Toggle("Newest photos first", isOn: $model.newestFirst)
+
+            Text("Download your latest shots first. Turn off to download from the start (oldest first).")
+                .font(.callout)
+                .foregroundStyle(Color(red: 0.38, green: 0.40, blue: 0.45))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Divider()
+
             Toggle("Advanced mode", isOn: $model.isAdvancedMode)
 
             Text("Shows the camera address, receiver controls, logs and unpairing.")
