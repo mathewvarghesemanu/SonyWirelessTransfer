@@ -158,7 +158,7 @@ final class AppModel: ObservableObject {
             case .waitingForCamera: return "Ready. Choose Send to Computer on the camera."
             case .connecting: return "Connecting to the camera…"
             case .transferring: return currentTransferSummary.isEmpty ? "Transferring…" : currentTransferSummary
-            case .resuming: return "Camera disconnected. Press Send to Computer again to continue."
+            case .resuming: return "Connection lost. On the camera, exit Send to Computer and choose it again."
             case .finished: return lastFinishedSummary ?? "Done."
             }
         }
@@ -328,7 +328,11 @@ final class AppModel: ObservableObject {
     /// After a drop, check whether the camera is still on Wi-Fi and pick up where it left off.
     private func scheduleResumeAfterDrop(from ipAddress: String) {
         guard resumeAttempts < Self.maxResumeAttempts else {
-            appendLog("Camera is not answering. Waiting for Send to Computer again.")
+            appendLog("Camera is not answering. Exit Send to Computer on the camera and choose it again.")
+            notify(
+                title: "Transfer paused",
+                body: "On the camera, exit Send to Computer and choose it again. \(sessionSavedCount) saved so far."
+            )
             return
         }
         resumeAttempts += 1
@@ -408,9 +412,9 @@ final class AppModel: ObservableObject {
             case .invalidIPAddress:
                 return "That camera address doesn't look right."
             case .connectionFailed:
-                return "Can't reach the camera on Wi-Fi. On the camera, choose Send to Computer."
+                return "Can't reach the camera. On the camera, exit Send to Computer and choose it again."
             case .protocolError:
-                return "The camera stopped responding. It may have left Wi-Fi."
+                return "The camera stopped responding. Exit Send to Computer on the camera and choose it again."
             case .fileWriteFailed:
                 return "Couldn't save a photo. Check the save folder and free disk space."
             }
@@ -418,7 +422,9 @@ final class AppModel: ObservableObject {
         return "The connection to the camera was lost."
     }
 
-    private static let maxResumeAttempts = 5
+    // Sony cameras usually keep a dropped session open and refuse new ones until
+    // Send to Computer is restarted, so only retry briefly before asking the user.
+    private static let maxResumeAttempts = 2
     private static let resumeDelay: TimeInterval = 4
     private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()

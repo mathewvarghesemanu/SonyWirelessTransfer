@@ -110,13 +110,16 @@ struct BasicView: View {
             stateLayout(
                 symbol: "arrow.clockwise.circle",
                 tint: BasicPalette.warning,
-                title: "Camera disconnected",
-                message: "\(model.sessionSavedCount) saved so far. If the camera left Wi-Fi, choose Send to Computer again. Photos already on this Mac are skipped."
+                title: "Connection lost",
+                message: "\(model.sessionSavedCount) saved so far. Restart Send to Computer on the camera to continue. Photos already on this Mac are skipped."
             ) {
-                menuPath
+                VStack(alignment: .leading, spacing: 10) {
+                    stepRow(1, "On the camera, exit Send to Computer (back or cancel button)")
+                    stepRow(2, "Choose Menu → Network → Send to Computer again")
+                }
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Reconnecting automatically when the camera is back…")
+                    Text("Continues automatically once the camera reconnects.")
                         .font(.callout)
                         .foregroundStyle(BasicPalette.subtleInk)
                 }
