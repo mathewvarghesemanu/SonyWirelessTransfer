@@ -350,12 +350,22 @@ struct BasicView: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            Image(systemName: "folder")
-                .foregroundStyle(BasicPalette.subtleInk)
-            Text("Saving to \(model.destinationFolderName)")
+            Button {
+                model.chooseDestinationFolder()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder")
+                    Text("Saving to \(model.destinationFolderName)")
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                }
                 .font(.callout)
                 .foregroundStyle(BasicPalette.subtleInk)
-                .lineLimit(1)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Choose where photos are saved: \(model.destinationPath)")
             Spacer()
             Button("Open Folder") { model.openDestinationFolder() }
                 .buttonStyle(.bordered)

@@ -21,6 +21,7 @@ Tested with a Sony A6400 (ILCE-6400). Other Sony cameras that pair over USB in M
 - Automatically resumes after the camera drops off Wi-Fi; files already on the Mac are skipped
 - Advanced mode (switch at the top of the window or in Settings) keeps the manual IP, receiver controls, logs and unpairing
 - Start, Pause, Resume and Stop controls (window and menu bar). Pause and Stop take effect after the current file so the camera session stays healthy; Stop also turns off automatic transfers until Start is pressed
+- Click "Saving to …" at the bottom of the Basic screen to pick the save folder
 - Downloads the newest photos first by default (Settings → "Newest photos first"; turn off to download from the start)
 - Optional "Organize by date" setting saves into `Images/yyyy-MM-dd` folders
 - Builds as a macOS app bundle and disk image (signed and notarized when a Developer ID is available)
