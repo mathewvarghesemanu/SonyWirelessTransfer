@@ -67,9 +67,11 @@ struct SonyTransfer: Sendable {
     func transfer(
         from ipAddress: String,
         destinationPath: String,
+        organizeByDate: Bool = false,
         progress: (@Sendable (String) -> Void)? = nil,
         progressUpdate: (@Sendable (TransferProgressSnapshot) -> Void)? = nil,
         firstDownloadedFile: (@Sendable (SonyCameraIdentity) -> Void)? = nil,
+        fileSaved: (@Sendable (URL, UInt64) -> Void)? = nil,
         completion: @escaping @Sendable (Result<SonyTransferResult, Error>) -> Void
     ) {
         DispatchQueue.global(qos: .userInitiated).async {
@@ -77,9 +79,11 @@ struct SonyTransfer: Sendable {
                 let result = try self.transferSynchronously(
                     from: ipAddress,
                     destinationPath: destinationPath,
+                    organizeByDate: organizeByDate,
                     progress: progress,
                     progressUpdate: progressUpdate,
-                    firstDownloadedFile: firstDownloadedFile
+                    firstDownloadedFile: firstDownloadedFile,
+                    fileSaved: fileSaved
                 )
                 completion(.success(result))
             } catch {
@@ -91,9 +95,11 @@ struct SonyTransfer: Sendable {
     private func transferSynchronously(
         from ipAddress: String,
         destinationPath: String,
+        organizeByDate: Bool,
         progress: (@Sendable (String) -> Void)?,
         progressUpdate: (@Sendable (TransferProgressSnapshot) -> Void)?,
-        firstDownloadedFile: (@Sendable (SonyCameraIdentity) -> Void)?
+        firstDownloadedFile: (@Sendable (SonyCameraIdentity) -> Void)?,
+        fileSaved: (@Sendable (URL, UInt64) -> Void)?
     ) throws -> SonyTransferResult {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: destinationPath, isDirectory: &isDirectory), isDirectory.boolValue else {
@@ -171,15 +177,27 @@ struct SonyTransfer: Sendable {
         var didReportFirstDownload = false
 
         for object in mediaObjects {
-            let destinationDirectory: URL
+            let baseDirectory: URL
             switch object.category {
             case .image:
-                destinationDirectory = imagesURL
+                baseDirectory = imagesURL
             case .movie:
-                destinationDirectory = moviesURL
+                baseDirectory = moviesURL
             }
 
-            let resolution = try resolveDestination(for: object, in: destinationDirectory)
+            // Files are looked up in both the flat folder and the date folder, so
+            // switching "Organize by date" never downloads the same file twice.
+            let dateDirectory = baseDirectory.appendingPathComponent(
+                Self.dateFolderName(for: object.captureDate ?? object.modificationDate ?? Date()),
+                isDirectory: true
+            )
+            let destinationDirectory = organizeByDate ? dateDirectory : baseDirectory
+            let alternateDirectory = organizeByDate ? baseDirectory : dateDirectory
+
+            let resolution = try resolveDestination(for: object, in: destinationDirectory, alternate: alternateDirectory)
+            if case .download = resolution, organizeByDate {
+                try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+            }
             switch resolution {
             case .skipExisting(let url):
                 skippedExisting += 1
@@ -230,6 +248,7 @@ struct SonyTransfer: Sendable {
                 }
 
                 createdFiles.append(url.lastPathComponent)
+                fileSaved?(url, UInt64(data.count))
                 progress?("Saved \(url.lastPathComponent) (\(data.count) bytes).")
                 switch object.category {
                 case .image:
@@ -307,9 +326,21 @@ struct SonyTransfer: Sendable {
         try FileManager.default.setAttributes(attributes, ofItemAtPath: url.path)
     }
 
-    private func resolveDestination(for object: SonyObjectInfo, in directory: URL) throws -> DestinationResolution {
+    private static func dateFolderName(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    private func resolveDestination(for object: SonyObjectInfo, in directory: URL, alternate: URL) throws -> DestinationResolution {
         let sanitizedName = sanitizeFilename(object.filename)
         let candidate = directory.appendingPathComponent(sanitizedName, isDirectory: false)
+        let alternateCandidate = alternate.appendingPathComponent(sanitizedName, isDirectory: false)
+
+        if let existingSize = fileSize(at: alternateCandidate), existingSize == object.size {
+            return .skipExisting(alternateCandidate)
+        }
 
         if let existingSize = fileSize(at: candidate) {
             if existingSize == object.size {
