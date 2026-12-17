@@ -225,11 +225,16 @@ struct ContentView: View {
                     .font(.headline)
                     .foregroundStyle(inkColor)
 
-                Text("Made by")
+                Text("By Mathew Varghese.")
+                    .font(.callout)
+                    .foregroundStyle(inkColor)
+
+                Text("Based on Sony Wireless Transfer by Roy Hansson (MIT License).")
                     .font(.callout)
                     .foregroundStyle(subtleInkColor)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                Link("royhansson.se", destination: URL(string: "https://royhansson.se")!)
+                Link("Original project", destination: URL(string: "https://github.com/RoyHansson/SonyWirelessTransfer")!)
                     .font(.callout.weight(.medium))
             }
         }

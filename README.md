@@ -6,7 +6,9 @@
 
 Sony Wireless Transfer is a native macOS app for Sony cameras that still support **Send to Computer** over Wi-Fi.
 
-It has been tested with a Sony A6000 and should also work with other compatible Sony models, but those have not been verified yet.
+Maintained by Mathew Varghese. Based on [Sony Wireless Transfer](https://github.com/RoyHansson/SonyWirelessTransfer) by Roy Hansson.
+
+Tested with a Sony A6400 (ILCE-6400). Other Sony cameras that pair over USB in MTP mode and support Send to Computer should work but have not been verified.
 
 ## What It Does
 
@@ -19,7 +21,7 @@ It has been tested with a Sony A6000 and should also work with other compatible 
 - Automatically resumes after the camera drops off Wi-Fi; files already on the Mac are skipped
 - Advanced mode (switch at the top of the window or in Settings) keeps the manual IP, receiver controls, logs and unpairing
 - Optional "Organize by date" setting saves into `Images/yyyy-MM-dd` folders
-- Ships as a signed and notarized macOS app bundle and disk image
+- Builds as a macOS app bundle and disk image (signed and notarized when a Developer ID is available)
 
 ## Project Status
 
@@ -62,4 +64,6 @@ dist/Sony Wireless Transfer.dmg
 
 ## License
 
-Released under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the removed Mass Storage helper.
+Released under the [MIT License](LICENSE).
+
+Copyright (c) 2026 Roy Hansson (original project) and Mathew Varghese (modifications). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for what changed and for the removed Mass Storage helper.

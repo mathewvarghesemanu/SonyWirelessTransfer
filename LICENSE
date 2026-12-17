@@ -1,10 +1,11 @@
 MIT License
 
 Copyright (c) 2026 Roy Hansson
+Copyright (c) 2026 Mathew Varghese
 
-Except where otherwise noted in `THIRD_PARTY_NOTICES.md`, this license applies
-to the original source code and original project files authored for Sony
-Wireless Transfer.
+This project is a modified version of Sony Wireless Transfer by Roy Hansson
+(https://github.com/RoyHansson/SonyWirelessTransfer). Both the original code and
+the modifications are released under this license.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
