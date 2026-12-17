@@ -10,12 +10,6 @@ APP_DIR="$ROOT_DIR/dist/$APP_NAME.app"
 DMG_STAGING_DIR="$ROOT_DIR/dist/dmg-staging"
 DMG_PATH="$ROOT_DIR/dist/$APP_NAME.dmg"
 APP_ZIP_PATH="$ROOT_DIR/dist/$APP_NAME-notarization.zip"
-LIBUSB_PREFIX="${LIBUSB_PREFIX:-/opt/homebrew/opt/libusb}"
-LIBUSB_INCLUDE_DIR="$LIBUSB_PREFIX/include"
-LIBUSB_DYLIB_PATH="$LIBUSB_PREFIX/lib/libusb-1.0.0.dylib"
-GUID_HELPER_SOURCE="$ROOT_DIR/sony-guid-setter.c"
-GUID_HELPER_OUTPUT="$APP_DIR/Contents/Resources/sony-guid-setter"
-LIBUSB_APP_PATH="$APP_DIR/Contents/Resources/libusb-1.0.0.dylib"
 NOTICES_DIR="$APP_DIR/Contents/Resources/OpenSourceNotices"
 SWIFTPM_HOME="$ROOT_DIR/.build/swiftpm-home"
 MODULE_CACHE_DIR="$ROOT_DIR/.build/ModuleCache"
@@ -43,18 +37,9 @@ for bundle in "$BUILD_DIR"/*.bundle(N); do
   cp -R "$bundle" "$APP_DIR/Contents/Resources/"
 done
 
-if [[ -f "$GUID_HELPER_SOURCE" && -f "$LIBUSB_DYLIB_PATH" && -f "$LIBUSB_INCLUDE_DIR/libusb-1.0/libusb.h" ]]; then
-  cc -I"$LIBUSB_INCLUDE_DIR" "$GUID_HELPER_SOURCE" "$LIBUSB_DYLIB_PATH" -o "$GUID_HELPER_OUTPUT"
-  cp "$LIBUSB_DYLIB_PATH" "$LIBUSB_APP_PATH"
-  install_name_tool -change "$LIBUSB_DYLIB_PATH" "@executable_path/../Resources/libusb-1.0.0.dylib" "$GUID_HELPER_OUTPUT"
-  chmod +x "$GUID_HELPER_OUTPUT"
-
-  mkdir -p "$NOTICES_DIR"
-  cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$NOTICES_DIR/THIRD_PARTY_NOTICES.md"
-  cp "$ROOT_DIR/LICENSES/LGPL-2.1-or-later.txt" "$NOTICES_DIR/LGPL-2.1-or-later.txt"
-else
-  echo "Warning: libusb not found. Building without the USB pairing helper." >&2
-fi
+mkdir -p "$NOTICES_DIR"
+cp "$ROOT_DIR/LICENSE" "$NOTICES_DIR/LICENSE"
+cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$NOTICES_DIR/THIRD_PARTY_NOTICES.md"
 
 chmod -R u+w "$APP_DIR" || true
 xattr -cr "$APP_DIR" 2>/dev/null || true
@@ -64,12 +49,6 @@ if [[ -z "$DEVELOPER_ID_IDENTITY" ]]; then
   /usr/bin/codesign --force --deep --sign - "$APP_DIR"
 else
   echo "Signing with: $DEVELOPER_ID_IDENTITY"
-  if [[ -f "$LIBUSB_APP_PATH" ]]; then
-    sign_path "$LIBUSB_APP_PATH"
-  fi
-  if [[ -f "$GUID_HELPER_OUTPUT" ]]; then
-    sign_path "$GUID_HELPER_OUTPUT"
-  fi
   sign_path "$APP_DIR/Contents/MacOS/$APP_NAME"
   sign_path "$APP_DIR"
   /usr/bin/codesign --verify --deep --strict --verbose=2 "$APP_DIR"

@@ -189,7 +189,6 @@ final class AppModel: ObservableObject {
 
     private let listener = SSDPListener()
     private let transferRunner = SonyTransfer()
-    private let usbRegistration = SonyUSBRegistration()
     private var ptpRegistrar: SonyPTPRegistrar?
     private var autoPairRegistrar: SonyPTPRegistrar?
     private var resumeAttempts = 0
@@ -303,7 +302,7 @@ final class AppModel: ObservableObject {
                 self.friendlyErrorText = "Another app (Photos or Image Capture) is using the camera. Quit it, then click Try Again."
             case .failure(SonyPTPRegistrar.Failure.unsupported):
                 self.appendLog("Pairing failed: camera does not support MTP pairing.")
-                self.friendlyErrorText = "This camera can't pair over MTP. Switch to Advanced mode and use Register via USB (Mass Storage)."
+                self.friendlyErrorText = "This camera doesn't support pairing over USB (MTP), so it can't be used with this app."
             case .failure(let error):
                 self.appendLog("Pairing failed: \(error.localizedDescription)")
                 self.friendlyErrorText = "Pairing didn't work. Unplug the camera, plug it back in, then click Try Again."
@@ -496,24 +495,9 @@ final class AppModel: ObservableObject {
                 self.appendLog(output)
                 self.markRegistrationComplete(reason: "USB registration finished. Unplug the camera and use Send to Computer.")
             case .failure(SonyPTPRegistrar.Failure.noCamera):
-                self.appendLog("No camera in MTP mode. Trying Mass Storage registration (older cameras); approve the admin prompt.")
-                self.registerCameraViaMassStorage()
+                self.appendLog("No camera found over USB. Set the camera's USB Connection to MTP, plug it in and try again.")
             case .failure(let error):
                 self.appendLog("USB registration failed: \(error.localizedDescription)")
-            }
-        }
-    }
-
-    private func registerCameraViaMassStorage() {
-        usbRegistration.registerCamera { [weak self] result in
-            Task { @MainActor [weak self] in
-                switch result {
-                case .success(let outcome):
-                    self?.appendLog(outcome.output)
-                    self?.markRegistrationComplete(reason: "USB registration finished.")
-                case .failure(let error):
-                    self?.appendLog("USB registration failed: \(error.localizedDescription)")
-                }
             }
         }
     }
