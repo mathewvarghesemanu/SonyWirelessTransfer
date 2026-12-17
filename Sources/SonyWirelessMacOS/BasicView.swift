@@ -224,7 +224,7 @@ struct BasicView: View {
             .frame(width: 150, height: 150)
 
             VStack(spacing: 6) {
-                Text(total == 0 ? "Checking the camera…" : "\(completed) of \(total) new")
+                Text(headline(for: snapshot))
                     .font(.system(size: 24, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(BasicPalette.ink)
 
@@ -261,6 +261,16 @@ struct BasicView: View {
                 .font(.caption)
                 .foregroundStyle(BasicPalette.subtleInk)
         }
+    }
+
+    /// While listing, totalFiles is every file on the camera, so only count once
+    /// the already-on-Mac check has run.
+    private func headline(for snapshot: TransferProgressSnapshot) -> String {
+        if snapshot.phase == .listing { return "Checking the camera…" }
+        if snapshot.totalFiles == 0 {
+            return snapshot.skippedExisting > 0 ? "No new photos" : "Checking the camera…"
+        }
+        return "\(snapshot.completedFiles) of \(snapshot.totalFiles) new"
     }
 
     private var transferControls: some View {
