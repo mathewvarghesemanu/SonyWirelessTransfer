@@ -25,7 +25,9 @@ enum BasicStatus: Equatable {
     case waitingForCamera
     case connecting
     case transferring
+    case paused
     case resuming
+    case stopped
     case finished
 }
 
@@ -58,6 +60,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var sessionSavedCount = 0
     @Published private(set) var transferRateText = ""
     @Published private(set) var timeRemainingText = ""
+    /// Pause takes effect after the current file; the transfer then waits with the session open.
+    @Published private(set) var isPauseRequested = false
+    @Published private(set) var isStopRequested = false
+    /// Set by Stop: blocks automatic transfers until the user presses Start.
+    @Published private(set) var isStoppedByUser = false
     @Published var destinationPath: String {
         didSet { UserDefaults.standard.set(destinationPath, forKey: Keys.destinationPath) }
     }
@@ -141,12 +148,14 @@ final class AppModel: ObservableObject {
         if isPairing { return .pairing }
         if !isRegistrationComplete { return .needsPairing }
         if isTransferring {
+            if isPauseRequested && !isStopRequested { return .paused }
             switch transferProgress.phase {
             case .listing, .transferring: return .transferring
             default: return .connecting
             }
         }
         if isWaitingToResume { return .resuming }
+        if isStoppedByUser { return .stopped }
         if lastFinishedSummary != nil { return .finished }
         return .waitingForCamera
     }
@@ -163,7 +172,9 @@ final class AppModel: ObservableObject {
             case .waitingForCamera: return "Ready. Choose Send to Computer on the camera."
             case .connecting: return "Connecting to the camera…"
             case .transferring: return currentTransferSummary.isEmpty ? "Transferring…" : currentTransferSummary
+            case .paused: return "Paused. \(sessionSavedCount) saved so far."
             case .resuming: return "Connection lost. On the camera, exit Send to Computer and choose it again."
+            case .stopped: return "Stopped. \(sessionSavedCount) saved."
             case .finished: return lastFinishedSummary ?? "Done."
             }
         }
@@ -202,6 +213,7 @@ final class AppModel: ObservableObject {
     private var runSavedFiles = 0
     private var didRequestNotificationPermission = false
     private var isSessionResetPending = false
+    private var transferControl: TransferControl?
     private var recentEventDates: [String: Date] = [:]
     private var automaticTransferTimer: DispatchSourceTimer?
     private var pendingAutomaticTransferWorkItem: DispatchWorkItem?
@@ -321,6 +333,58 @@ final class AppModel: ObservableObject {
         autoPairRegistrar = nil
         isPairing = false
         registrar.cancel()
+    }
+
+    // MARK: - Transfer controls
+
+    var canStartTransferNow: Bool {
+        !isTransferring && startTransferAddress != nil
+    }
+
+    private var startTransferAddress: String? {
+        let manual = manualIPAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        return knownCamera?.ipAddress ?? (lastDetectedIP.isEmpty ? nil : lastDetectedIP) ?? (manual.isEmpty ? nil : manual)
+    }
+
+    /// Start button: clears a previous Stop and connects to the camera right away.
+    func startTransferNow() {
+        isStoppedByUser = false
+        guard let address = startTransferAddress else {
+            appendLog("No camera address yet. Choose Send to Computer on the camera.")
+            return
+        }
+        startTransfer(from: address, reason: "Start pressed", userInitiated: true)
+    }
+
+    func pauseTransfer() {
+        guard isTransferring, let transferControl, !isPauseRequested else { return }
+        transferControl.setPaused(true)
+        isPauseRequested = true
+        appendLog("Pausing after the current file.")
+    }
+
+    func resumeTransfer() {
+        guard let transferControl, isPauseRequested else { return }
+        transferControl.setPaused(false)
+        isPauseRequested = false
+        runStartedAt = Date()
+        runSavedBytes = 0
+        runSavedFiles = 0
+        appendLog("Transfer resumed.")
+    }
+
+    func stopTransfer() {
+        isStoppedByUser = true
+        cancelAutomaticTransferScheduling()
+        if isWaitingToResume {
+            isWaitingToResume = false
+            appendLog("Stopped. Automatic transfers are off until you press Start.")
+            return
+        }
+        guard isTransferring, let transferControl else { return }
+        transferControl.requestStop()
+        isStopRequested = true
+        appendLog("Stopping after the current file.")
     }
 
     func dismissFinishedSummary() {
@@ -563,7 +627,8 @@ final class AppModel: ObservableObject {
             return
         }
 
-        startTransfer(from: ipAddress, reason: "manual request")
+        isStoppedByUser = false
+        startTransfer(from: ipAddress, reason: "manual request", userInitiated: true)
     }
 
     private func handleDiscovery(_ event: SSDPDiscoveryEvent) {
@@ -666,11 +731,17 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func startTransfer(from ipAddress: String, reason: String, isResume: Bool = false) {
+    private func startTransfer(from ipAddress: String, reason: String, isResume: Bool = false, userInitiated: Bool = false) {
         guard !isTransferring else {
             appendLog("Ignoring transfer request for \(ipAddress) because a transfer is already running.")
             return
         }
+        guard userInitiated || !isStoppedByUser else { return }
+
+        let control = TransferControl()
+        transferControl = control
+        isPauseRequested = false
+        isStopRequested = false
 
         if !isResume {
             resumeAttempts = 0
@@ -710,6 +781,7 @@ final class AppModel: ObservableObject {
             destinationPath: destinationPath,
             organizeByDate: organizeByDate,
             newestFirst: newestFirst,
+            control: control,
             progress: { [weak self] message in
                 Task { @MainActor [weak self] in
                     self?.appendLog(message)
@@ -745,8 +817,16 @@ final class AppModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isTransferring = false
+                self.transferControl = nil
+                self.isPauseRequested = false
+                self.isStopRequested = false
 
                 switch result {
+                case .success(let outcome) where outcome.wasStopped:
+                    self.isSessionResetPending = false
+                    self.rememberSuccessfulTransfer(from: ipAddress, outcome: outcome, emitLog: false)
+                    self.currentTransferSummary = "Stopped."
+                    self.appendLog("Transfer stopped. \(self.sessionSavedCount) file(s) saved in this session.")
                 case .success(let outcome):
                     self.rememberSuccessfulTransfer(
                         from: ipAddress,
@@ -794,7 +874,7 @@ final class AppModel: ObservableObject {
                     self.currentTransferSummary = "Transfer failed."
                     self.appendLog("Transfer failed: \(error.localizedDescription)")
                     self.friendlyErrorText = Self.friendlyMessage(for: error)
-                    if self.shouldAutoResume, !Self.isLocalError(error) {
+                    if self.shouldAutoResume, !self.isStoppedByUser, !Self.isLocalError(error) {
                         self.isWaitingToResume = true
                         self.scheduleResumeAfterDrop(from: ipAddress)
                     }

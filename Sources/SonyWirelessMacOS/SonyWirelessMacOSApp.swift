@@ -103,6 +103,20 @@ private struct MenuBarContent: View {
                 .disabled(!model.isAutomaticTransferAvailable)
             }
 
+            if model.isTransferring {
+                if model.isPauseRequested {
+                    Button("Resume Transfer") { model.resumeTransfer() }
+                } else {
+                    Button("Pause Transfer") { model.pauseTransfer() }
+                }
+                Button("Stop Transfer") { model.stopTransfer() }
+                    .disabled(model.isStopRequested)
+            } else if model.basicStatus == .resuming {
+                Button("Stop Transfer") { model.stopTransfer() }
+            } else if model.canStartTransferNow {
+                Button("Start Transfer Now") { model.startTransferNow() }
+            }
+
             Button("Open Photos Folder") {
                 model.openDestinationFolder()
             }

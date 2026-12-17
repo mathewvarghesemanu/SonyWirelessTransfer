@@ -523,6 +523,33 @@ struct ContentView: View {
                     .foregroundStyle(inkColor)
                     .fixedSize(horizontal: false, vertical: true)
 
+                HStack(spacing: 10) {
+                    if model.isTransferring {
+                        if model.isPauseRequested {
+                            Button("Resume") { model.resumeTransfer() }
+                                .buttonStyle(.borderedProminent)
+                        } else {
+                            Button("Pause") { model.pauseTransfer() }
+                                .buttonStyle(.bordered)
+                        }
+                        Button("Stop") { model.stopTransfer() }
+                            .buttonStyle(.bordered)
+                            .disabled(model.isStopRequested)
+                        if model.isStopRequested {
+                            Text("Stopping after the current file…").font(.callout).foregroundStyle(subtleInkColor)
+                        } else if model.isPauseRequested {
+                            Text("Pauses after the current file.").font(.callout).foregroundStyle(subtleInkColor)
+                        }
+                    } else {
+                        Button("Start Transfer") { model.startTransferNow() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!model.canStartTransferNow)
+                        if model.isStoppedByUser {
+                            Text("Stopped. Automatic transfers resume after Start.").font(.callout).foregroundStyle(subtleInkColor)
+                        }
+                    }
+                }
+
                 HStack(spacing: 12) {
                     statPill(title: "Images", value: "\(snapshot.downloadedImages)")
                     statPill(title: "Movies", value: "\(snapshot.downloadedMovies)")

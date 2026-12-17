@@ -13,6 +13,31 @@ struct SonyTransferResult: Sendable {
     let downloadedMovies: Int
     let skippedExisting: Int
     let cameraIdentity: SonyCameraIdentity
+    /// True when the user pressed Stop before every file was downloaded.
+    let wasStopped: Bool
+}
+
+/// Lets the UI pause or stop a running transfer. Both take effect between files,
+/// because aborting a file mid-download leaves Sony cameras stuck until
+/// Send to Computer is restarted.
+final class TransferControl: @unchecked Sendable {
+    private let lock = NSLock()
+    private var paused = false
+    private var stopRequested = false
+
+    var isPaused: Bool { lock.withLock { paused } }
+    var isStopRequested: Bool { lock.withLock { stopRequested } }
+
+    func setPaused(_ value: Bool) { lock.withLock { paused = value } }
+    func requestStop() { lock.withLock { stopRequested = true } }
+
+    /// Blocks the transfer thread while paused. Returns false if a stop was requested.
+    func waitIfPaused() -> Bool {
+        while isPaused && !isStopRequested {
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return !isStopRequested
+    }
 }
 
 enum SonyTransferError: LocalizedError {
@@ -69,6 +94,7 @@ struct SonyTransfer: Sendable {
         destinationPath: String,
         organizeByDate: Bool = false,
         newestFirst: Bool = true,
+        control: TransferControl = TransferControl(),
         progress: (@Sendable (String) -> Void)? = nil,
         progressUpdate: (@Sendable (TransferProgressSnapshot) -> Void)? = nil,
         firstDownloadedFile: (@Sendable (SonyCameraIdentity) -> Void)? = nil,
@@ -82,6 +108,7 @@ struct SonyTransfer: Sendable {
                     destinationPath: destinationPath,
                     organizeByDate: organizeByDate,
                     newestFirst: newestFirst,
+                    control: control,
                     progress: progress,
                     progressUpdate: progressUpdate,
                     firstDownloadedFile: firstDownloadedFile,
@@ -99,6 +126,7 @@ struct SonyTransfer: Sendable {
         destinationPath: String,
         organizeByDate: Bool,
         newestFirst: Bool,
+        control: TransferControl,
         progress: (@Sendable (String) -> Void)?,
         progressUpdate: (@Sendable (TransferProgressSnapshot) -> Void)?,
         firstDownloadedFile: (@Sendable (SonyCameraIdentity) -> Void)?,
@@ -180,7 +208,16 @@ struct SonyTransfer: Sendable {
         var completedFiles = 0
         var didReportFirstDownload = false
 
+        var wasStopped = false
+
         for object in mediaObjects {
+            if control.isPaused {
+                progress?("Transfer paused.")
+            }
+            guard control.waitIfPaused() else {
+                wasStopped = true
+                break
+            }
             let baseDirectory: URL
             switch object.category {
             case .image:
@@ -275,6 +312,11 @@ struct SonyTransfer: Sendable {
             }
         }
 
+        if wasStopped {
+            progress?("Transfer stopped by user. Closing the camera session.")
+            client.closeSession()
+        }
+
         var lines = [
             "Connected to \(ipAddress).",
             "Saved \(downloadedImages) new image(s) to Images.",
@@ -294,7 +336,8 @@ struct SonyTransfer: Sendable {
             downloadedImages: downloadedImages,
             downloadedMovies: downloadedMovies,
             skippedExisting: skippedExisting,
-            cameraIdentity: cameraIdentity
+            cameraIdentity: cameraIdentity,
+            wasStopped: wasStopped
         )
     }
 
@@ -498,6 +541,11 @@ private final class SonyPTPIPClient {
                 Thread.sleep(forTimeInterval: 0.5)
             }
         }
+    }
+
+    /// Ends the PTP session politely so the camera is not left waiting.
+    func closeSession() {
+        _ = try? executeCommand(opcode: 0x1003, transactionID: nextTransaction(), parameters: [], expectsData: false, onDataProgress: nil)
     }
 
     func openSession() throws {

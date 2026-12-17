@@ -91,6 +91,15 @@ struct BasicView: View {
                         .font(.callout)
                         .foregroundStyle(BasicPalette.subtleInk)
                 }
+                if model.canStartTransferNow {
+                    Button {
+                        model.startTransferNow()
+                    } label: {
+                        Label("Start Now", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.bordered)
+                    .help("Use this if the camera is already on Send to Computer.")
+                }
             }
 
         case .connecting:
@@ -101,9 +110,10 @@ struct BasicView: View {
                 message: "Found the camera. Opening the connection."
             ) {
                 ProgressView().controlSize(.large)
+                transferControls
             }
 
-        case .transferring:
+        case .transferring, .paused:
             transferringContent
 
         case .resuming:
@@ -123,6 +133,38 @@ struct BasicView: View {
                         .font(.callout)
                         .foregroundStyle(BasicPalette.subtleInk)
                 }
+                Button {
+                    model.stopTransfer()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                }
+                .buttonStyle(.bordered)
+            }
+
+        case .stopped:
+            stateLayout(
+                symbol: "stop.circle",
+                tint: BasicPalette.subtleInk,
+                title: "Transfer stopped",
+                message: "\(model.sessionSavedCount) saved. The app won't start transfers on its own until you press Start."
+            ) {
+                HStack(spacing: 12) {
+                    Button {
+                        model.startTransferNow()
+                    } label: {
+                        Label("Start", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+
+                    Button("Open Folder") { model.openDestinationFolder() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                }
+                Text("If it doesn't connect, exit and reopen Send to Computer on the camera.")
+                    .font(.caption)
+                    .foregroundStyle(BasicPalette.subtleInk)
+                    .multilineTextAlignment(.center)
             }
 
         case .finished:
@@ -152,6 +194,8 @@ struct BasicView: View {
         let total = snapshot.totalFiles
         let completed = snapshot.completedFiles
         let fraction = total == 0 ? 0 : Double(completed) / Double(total)
+        let isPaused = model.basicStatus == .paused
+        let isMidFile = snapshot.currentFileTotalBytes > 0 && snapshot.currentFileBytes < snapshot.currentFileTotalBytes
 
         return VStack(spacing: 18) {
             ZStack {
@@ -159,7 +203,7 @@ struct BasicView: View {
                     .stroke(BasicPalette.track, lineWidth: 12)
                 Circle()
                     .trim(from: 0, to: fraction)
-                    .stroke(BasicPalette.accent, style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                    .stroke(isPaused ? BasicPalette.warning : BasicPalette.accent, style: StrokeStyle(lineWidth: 12, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.easeInOut(duration: 0.3), value: fraction)
 
@@ -179,9 +223,19 @@ struct BasicView: View {
                     .font(.system(size: 24, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(BasicPalette.ink)
 
-                Text([model.timeRemainingText, model.transferRateText].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(BasicPalette.subtleInk)
+                if model.isStopRequested {
+                    Text("Stopping after this file…")
+                        .font(.callout)
+                        .foregroundStyle(BasicPalette.warning)
+                } else if isPaused {
+                    Text(isMidFile ? "Pausing after this file…" : "Paused")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(BasicPalette.warning)
+                } else {
+                    Text([model.timeRemainingText, model.transferRateText].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(BasicPalette.subtleInk)
+                }
 
                 if !snapshot.currentFileName.isEmpty {
                     Text(snapshot.currentFileName)
@@ -190,10 +244,42 @@ struct BasicView: View {
                 }
             }
 
+            transferControls
+
             Text("Keep the camera on and near your Wi-Fi router.")
                 .font(.caption)
                 .foregroundStyle(BasicPalette.subtleInk)
         }
+    }
+
+    private var transferControls: some View {
+        HStack(spacing: 12) {
+            if model.basicStatus == .paused {
+                Button {
+                    model.resumeTransfer()
+                } label: {
+                    Label("Resume", systemImage: "play.fill")
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button {
+                    model.pauseTransfer()
+                } label: {
+                    Label("Pause", systemImage: "pause.fill")
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.basicStatus != .transferring)
+            }
+
+            Button {
+                model.stopTransfer()
+            } label: {
+                Label("Stop", systemImage: "stop.fill")
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.isStopRequested)
+        }
+        .controlSize(.large)
     }
 
     private var menuPath: some View {
