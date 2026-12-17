@@ -328,10 +328,9 @@ struct SonyTransfer: Sendable {
             ))
         }
 
-        if wasStopped {
-            progress?("Transfer stopped by user. Closing the camera session.")
-            client.closeSession()
-        }
+        // Close the session in every case so the camera knows the transfer is over.
+        progress?(wasStopped ? "Transfer stopped by user. Closing the camera session." : "Transfer complete. Closing the camera session.")
+        client.closeSession()
 
         var lines = [
             "Connected to \(ipAddress).",
