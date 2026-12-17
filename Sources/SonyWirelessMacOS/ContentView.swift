@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var isReceiverExpanded = true
     @State private var isProgressExpanded = true
     @State private var isLogExpanded = false
+    @State private var isUnpairConfirmationPresented = false
 
     var body: some View {
         ScrollView {
@@ -269,12 +270,33 @@ struct ContentView: View {
                         title: "USB Pairing Complete",
                         color: Color(red: 0.20, green: 0.45, blue: 0.82)
                     )
+
+                    unpairButton
                 }
 
                 Text("After a successful transfer, this camera will be saved for the future.")
                     .font(.callout)
                     .foregroundStyle(subtleInkColor)
             }
+        }
+    }
+
+    private var unpairButton: some View {
+        Button("Unpair Camera") {
+            isUnpairConfirmationPresented = true
+        }
+        .buttonStyle(.bordered)
+        .disabled(!model.canUnpairCamera)
+        .confirmationDialog(
+            "Unpair this camera?",
+            isPresented: $isUnpairConfirmationPresented
+        ) {
+            Button("Unpair", role: .destructive) {
+                model.unpairCamera()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The app forgets this camera and turns off automatic transfer. To use it again, register it via USB with the camera's USB Connection set to MTP.")
         }
     }
 
@@ -298,10 +320,7 @@ struct ContentView: View {
                         .textSelection(.enabled)
                 }
 
-                Button("Remove Known Camera") {
-                    model.removeKnownCamera()
-                }
-                .buttonStyle(.bordered)
+                unpairButton
             }
 
             Spacer(minLength: 0)

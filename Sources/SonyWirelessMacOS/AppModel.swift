@@ -59,6 +59,7 @@ final class AppModel: ObservableObject {
     var isAutomaticTransferAvailable: Bool { isRegistrationComplete && knownCamera != nil }
     var isAutomaticTransferMonitoring: Bool { autoTransferEnabled && isAutomaticTransferAvailable }
     var shouldShowUSBRegistrationAction: Bool { !isRegistrationComplete }
+    var canUnpairCamera: Bool { isRegistrationComplete || knownCamera != nil }
     var shouldShowPairingSection: Bool { knownCamera == nil }
     var receiverStatusLabel: String {
         if isCameraFound { return "Camera Found" }
@@ -269,6 +270,13 @@ final class AppModel: ObservableObject {
         lastKnownCameraAdvertisementAt = nil
         automaticTransferLastAttemptAt = nil
         appendLog("Removed the known camera and reset the pairing state in the app.")
+    }
+
+    /// Clears the pairing saved in this app so the camera can be registered again.
+    /// The camera keeps the old registration until a new USB registration overwrites it.
+    func unpairCamera() {
+        removeKnownCamera()
+        appendLog("Unpaired. Set the camera's USB Connection to MTP, plug it in and click Register via USB to pair again.")
     }
 
     func setLaunchAtLoginEnabled(_ enabled: Bool) {
