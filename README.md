@@ -21,6 +21,7 @@ It has been tested with a Sony A6000 and should also work with other compatible 
 - Basic mode (default): one screen that pairs on its own when the camera is plugged in over USB (MTP), waits for Send to Computer, shows a progress ring with time left and a preview of the latest photo, and posts a notification when done
 - Automatically resumes after the camera drops off Wi-Fi; files already on the Mac are skipped
 - Advanced mode (switch at the top of the window or in Settings) keeps the manual IP, receiver controls, logs and unpairing
+- Optional "Organize by date" setting saves into `Images/yyyy-MM-dd` folders
 - Ships as a signed and notarized macOS app bundle and disk image
 
 ## Project Status

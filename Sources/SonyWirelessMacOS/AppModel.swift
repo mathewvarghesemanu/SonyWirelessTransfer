@@ -40,6 +40,11 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Saves files into yyyy-MM-dd subfolders by capture date.
+    @Published var organizeByDate: Bool {
+        didSet { UserDefaults.standard.set(organizeByDate, forKey: Keys.organizeByDate) }
+    }
+
     @Published private(set) var isPairing = false
     @Published private(set) var friendlyErrorText: String?
     @Published private(set) var isWaitingToResume = false
@@ -217,6 +222,7 @@ final class AppModel: ObservableObject {
         autoTransferEnabled = defaults.object(forKey: Keys.autoTransferEnabled) as? Bool ?? false
         isRegistrationComplete = defaults.object(forKey: Keys.isRegistrationComplete) as? Bool ?? false
         isAdvancedMode = defaults.object(forKey: Keys.isAdvancedMode) as? Bool ?? false
+        organizeByDate = defaults.object(forKey: Keys.organizeByDate) as? Bool ?? false
         launchAtLoginEnabled = LaunchAtLoginManager.isEnabled()
         knownCamera = Self.loadKnownCamera()
         refreshStatusTexts()
@@ -706,6 +712,7 @@ final class AppModel: ObservableObject {
         transferRunner.transfer(
             from: ipAddress,
             destinationPath: destinationPath,
+            organizeByDate: organizeByDate,
             progress: { [weak self] message in
                 Task { @MainActor [weak self] in
                     self?.appendLog(message)
@@ -1176,5 +1183,6 @@ final class AppModel: ObservableObject {
         static let isRegistrationComplete = "isRegistrationComplete"
         static let knownCamera = "knownCamera"
         static let isAdvancedMode = "isAdvancedMode"
+        static let organizeByDate = "organizeByDate"
     }
 }
