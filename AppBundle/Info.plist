@@ -17,15 +17,15 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>1.1</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
-	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 Mathew Varghese. Based on Sony Wireless Transfer, copyright © 2026 Roy Hansson. MIT License.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 Mathew Varghese. Based on Sony Wireless Transfer, copyright © 2026 Roy Hansson. MIT License.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>This app listens for your Sony camera on the local network so it can start wireless image transfer.</string>
 </dict>
