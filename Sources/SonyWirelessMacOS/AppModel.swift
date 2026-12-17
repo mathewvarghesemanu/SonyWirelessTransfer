@@ -125,6 +125,7 @@ final class AppModel: ObservableObject {
     private let listener = SSDPListener()
     private let transferRunner = SonyTransfer()
     private let usbRegistration = SonyUSBRegistration()
+    private var ptpRegistrar: SonyPTPRegistrar?
     private var recentEventDates: [String: Date] = [:]
     private var automaticTransferTimer: DispatchSourceTimer?
     private var pendingAutomaticTransferWorkItem: DispatchWorkItem?
@@ -219,7 +220,30 @@ final class AppModel: ObservableObject {
     }
 
     func registerCameraViaUSB() {
-        appendLog("Starting USB registration. Connect the camera by USB and approve the admin prompt.")
+        guard ptpRegistrar == nil else { return }
+        appendLog("Starting USB registration. Set the camera's USB Connection to MTP and plug it in.")
+        let registrar = SonyPTPRegistrar(
+            guid: SonyTransfer.sonyInitiatorGUID,
+            hostName: SonyTransfer.sonyInitiatorName
+        )
+        ptpRegistrar = registrar
+        registrar.register { [weak self] result in
+            guard let self else { return }
+            self.ptpRegistrar = nil
+            switch result {
+            case .success(let output):
+                self.appendLog(output)
+                self.markRegistrationComplete(reason: "USB registration finished. Unplug the camera and use Send to Computer.")
+            case .failure(SonyPTPRegistrar.Failure.noCamera):
+                self.appendLog("No camera in MTP mode. Trying Mass Storage registration (older cameras); approve the admin prompt.")
+                self.registerCameraViaMassStorage()
+            case .failure(let error):
+                self.appendLog("USB registration failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func registerCameraViaMassStorage() {
         usbRegistration.registerCamera { [weak self] result in
             Task { @MainActor [weak self] in
                 switch result {

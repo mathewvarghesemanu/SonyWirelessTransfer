@@ -39,11 +39,11 @@ enum SonyTransferError: LocalizedError {
 }
 
 struct SonyTransfer: Sendable {
-    private static let sonyInitiatorGUID = Data([
+    static let sonyInitiatorGUID = Data([
         0xff, 0xff, 0x52, 0x54, 0x00, 0xb6, 0xfd, 0xa9,
         0xff, 0xff, 0x52, 0x3c, 0x28, 0x07, 0xa9, 0x3a,
     ])
-    private static let sonyInitiatorName = "Mac"
+    static let sonyInitiatorName = "Mac"
     private static let ptpipPort: UInt16 = 15740
     private static let connectionRetryWindow: TimeInterval = 20
     private static let socketTimeout: TimeInterval = 20

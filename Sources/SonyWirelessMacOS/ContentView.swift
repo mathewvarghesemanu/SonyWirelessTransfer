@@ -184,7 +184,7 @@ struct ContentView: View {
 
     private var quickStartSteps: some View {
         VStack(alignment: .leading, spacing: 8) {
-            quickStartRow(number: 1, text: "Plug in the camera via USB.")
+            quickStartRow(number: 1, text: "Set the camera's USB Connection to MTP and plug it in via USB.")
             quickStartRow(number: 2, text: "Click Register via USB.")
             quickStartRow(number: 3, text: "Disconnect the cable.")
             quickStartRow(number: 4, text: "On the camera, choose Connect to Computer.")
