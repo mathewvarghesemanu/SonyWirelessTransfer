@@ -219,9 +219,15 @@ struct BasicView: View {
             .frame(width: 150, height: 150)
 
             VStack(spacing: 6) {
-                Text(total == 0 ? "Getting the file list…" : "\(completed) of \(total)")
+                Text(total == 0 ? "Checking the camera…" : "\(completed) of \(total) new")
                     .font(.system(size: 24, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(BasicPalette.ink)
+
+                if snapshot.skippedExisting > 0 {
+                    Text("\(snapshot.skippedExisting) already on this Mac, skipped")
+                        .font(.caption)
+                        .foregroundStyle(BasicPalette.subtleInk)
+                }
 
                 if model.isStopRequested {
                     Text("Stopping after this file…")

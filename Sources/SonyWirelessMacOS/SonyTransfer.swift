@@ -210,14 +210,10 @@ struct SonyTransfer: Sendable {
 
         var wasStopped = false
 
+        // Check the Mac first, so progress counts only the files that are new.
+        var downloads: [(object: SonyObjectInfo, url: URL)] = []
+        var plannedPaths: Set<String> = []
         for object in mediaObjects {
-            if control.isPaused {
-                progress?("Transfer paused.")
-            }
-            guard control.waitIfPaused() else {
-                wasStopped = true
-                break
-            }
             let baseDirectory: URL
             switch object.category {
             case .image:
@@ -235,81 +231,101 @@ struct SonyTransfer: Sendable {
             let destinationDirectory = organizeByDate ? dateDirectory : baseDirectory
             let alternateDirectory = organizeByDate ? baseDirectory : dateDirectory
 
-            let resolution = try resolveDestination(for: object, in: destinationDirectory, alternate: alternateDirectory)
-            if case .download = resolution, organizeByDate {
-                try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
-            }
-            switch resolution {
+            switch try resolveDestination(for: object, in: destinationDirectory, alternate: alternateDirectory) {
             case .skipExisting(let url):
                 skippedExisting += 1
-                completedFiles += 1
                 skippedFiles.append(url.lastPathComponent)
-                progress?("Skipping existing file \(url.lastPathComponent).")
+            case .download(var url):
+                // Two camera folders can hold the same file name; keep both.
+                var counter = 1
+                let original = url
+                while plannedPaths.contains(url.path) {
+                    let stem = original.deletingPathExtension().lastPathComponent
+                    url = original.deletingLastPathComponent()
+                        .appendingPathComponent("\(stem)-\(counter)")
+                        .appendingPathExtension(original.pathExtension)
+                    counter += 1
+                }
+                plannedPaths.insert(url.path)
+                downloads.append((object, url))
+            }
+        }
+
+        progress?("\(downloads.count) new file(s) to download, \(skippedExisting) already on this Mac.")
+        progressUpdate?(.init(
+            phase: .transferring,
+            totalFiles: downloads.count,
+            completedFiles: 0,
+            currentFileName: "",
+            currentFileBytes: 0,
+            currentFileTotalBytes: 0,
+            downloadedImages: 0,
+            downloadedMovies: 0,
+            skippedExisting: skippedExisting
+        ))
+
+        for (object, url) in downloads {
+            if control.isPaused {
+                progress?("Transfer paused.")
+            }
+            guard control.waitIfPaused() else {
+                wasStopped = true
+                break
+            }
+
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            progress?("Downloading \(object.filename) to \(url.lastPathComponent)...")
+            let data = try client.getObject(handle: object.handle) { receivedBytes, totalBytes in
                 progressUpdate?(.init(
                     phase: .transferring,
-                    totalFiles: mediaObjects.count,
+                    totalFiles: downloads.count,
                     completedFiles: completedFiles,
                     currentFileName: url.lastPathComponent,
-                    currentFileBytes: object.size,
-                    currentFileTotalBytes: object.size,
-                    downloadedImages: downloadedImages,
-                    downloadedMovies: downloadedMovies,
-                    skippedExisting: skippedExisting
-                ))
-            case .download(let url):
-                progress?("Downloading \(object.filename) to \(url.lastPathComponent)...")
-                let data = try client.getObject(handle: object.handle) { receivedBytes, totalBytes in
-                    progressUpdate?(.init(
-                        phase: .transferring,
-                        totalFiles: mediaObjects.count,
-                        completedFiles: completedFiles,
-                        currentFileName: url.lastPathComponent,
-                        currentFileBytes: receivedBytes,
-                        currentFileTotalBytes: totalBytes,
-                        downloadedImages: downloadedImages,
-                        downloadedMovies: downloadedMovies,
-                        skippedExisting: skippedExisting
-                    ))
-                }
-                do {
-                    try data.write(to: url, options: .atomic)
-                } catch {
-                    throw SonyTransferError.fileWriteFailed("\(url.path): \(error.localizedDescription)")
-                }
-
-                do {
-                    try applyTimestampMetadata(from: object, to: url)
-                } catch {
-                    progress?("Saved \(url.lastPathComponent), but could not apply the camera timestamp: \(error.localizedDescription)")
-                }
-
-                if !didReportFirstDownload {
-                    didReportFirstDownload = true
-                    firstDownloadedFile?(cameraIdentity)
-                }
-
-                createdFiles.append(url.lastPathComponent)
-                fileSaved?(url, UInt64(data.count))
-                progress?("Saved \(url.lastPathComponent) (\(data.count) bytes).")
-                switch object.category {
-                case .image:
-                    downloadedImages += 1
-                case .movie:
-                    downloadedMovies += 1
-                }
-                completedFiles += 1
-                progressUpdate?(.init(
-                    phase: .transferring,
-                    totalFiles: mediaObjects.count,
-                    completedFiles: completedFiles,
-                    currentFileName: url.lastPathComponent,
-                    currentFileBytes: UInt64(data.count),
-                    currentFileTotalBytes: UInt64(data.count),
+                    currentFileBytes: receivedBytes,
+                    currentFileTotalBytes: totalBytes,
                     downloadedImages: downloadedImages,
                     downloadedMovies: downloadedMovies,
                     skippedExisting: skippedExisting
                 ))
             }
+            do {
+                try data.write(to: url, options: .atomic)
+            } catch {
+                throw SonyTransferError.fileWriteFailed("\(url.path): \(error.localizedDescription)")
+            }
+
+            do {
+                try applyTimestampMetadata(from: object, to: url)
+            } catch {
+                progress?("Saved \(url.lastPathComponent), but could not apply the camera timestamp: \(error.localizedDescription)")
+            }
+
+            if !didReportFirstDownload {
+                didReportFirstDownload = true
+                firstDownloadedFile?(cameraIdentity)
+            }
+
+            createdFiles.append(url.lastPathComponent)
+            fileSaved?(url, UInt64(data.count))
+            progress?("Saved \(url.lastPathComponent) (\(data.count) bytes).")
+            switch object.category {
+            case .image:
+                downloadedImages += 1
+            case .movie:
+                downloadedMovies += 1
+            }
+            completedFiles += 1
+            progressUpdate?(.init(
+                phase: .transferring,
+                totalFiles: downloads.count,
+                completedFiles: completedFiles,
+                currentFileName: url.lastPathComponent,
+                currentFileBytes: UInt64(data.count),
+                currentFileTotalBytes: UInt64(data.count),
+                downloadedImages: downloadedImages,
+                downloadedMovies: downloadedMovies,
+                skippedExisting: skippedExisting
+            ))
         }
 
         if wasStopped {
