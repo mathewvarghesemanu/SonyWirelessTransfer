@@ -214,6 +214,10 @@ final class AppModel: ObservableObject {
     private var didRequestNotificationPermission = false
     private var isSessionResetPending = false
     private var transferControl: TransferControl?
+    /// Set when a transfer completes. The camera keeps advertising while it stays on
+    /// Send to Computer, so without this the app would reconnect and re-list every few
+    /// seconds. Cleared once the camera goes quiet (a new session) or Start is pressed.
+    private var isWaitingForNewCameraSession = false
     private var recentEventDates: [String: Date] = [:]
     private var automaticTransferTimer: DispatchSourceTimer?
     private var pendingAutomaticTransferWorkItem: DispatchWorkItem?
@@ -349,6 +353,7 @@ final class AppModel: ObservableObject {
     /// Start button: clears a previous Stop and connects to the camera right away.
     func startTransferNow() {
         isStoppedByUser = false
+        isWaitingForNewCameraSession = false
         guard let address = startTransferAddress else {
             appendLog("No camera address yet. Choose Send to Computer on the camera.")
             return
@@ -659,6 +664,10 @@ final class AppModel: ObservableObject {
 
         if isKnownMatch {
             let previousAdvertisementAt = lastKnownCameraAdvertisementAt
+            if let previousAdvertisementAt,
+               now.timeIntervalSince(previousAdvertisementAt) > Self.automaticTransferAdvertisementWindow {
+                isWaitingForNewCameraSession = false
+            }
             rememberKnownCamera(from: event, fallbackIdentity: nil, lastSeenAt: now)
             lastKnownCameraAdvertisementAt = now
             if previousAdvertisementAt == nil || now.timeIntervalSince(previousAdvertisementAt!) > 10 {
@@ -737,6 +746,7 @@ final class AppModel: ObservableObject {
             return
         }
         guard userInitiated || !isStoppedByUser else { return }
+        guard userInitiated || isResume || !isWaitingForNewCameraSession else { return }
 
         let control = TransferControl()
         transferControl = control
@@ -828,6 +838,7 @@ final class AppModel: ObservableObject {
                     self.currentTransferSummary = "Stopped."
                     self.appendLog("Transfer stopped. \(self.sessionSavedCount) file(s) saved in this session.")
                 case .success(let outcome):
+                    self.isWaitingForNewCameraSession = true
                     self.rememberSuccessfulTransfer(
                         from: ipAddress,
                         outcome: outcome,
@@ -1014,6 +1025,7 @@ final class AppModel: ObservableObject {
 
         let now = Date()
         guard now.timeIntervalSince(lastKnownCameraAdvertisementAt) <= Self.automaticTransferAdvertisementWindow else {
+            isWaitingForNewCameraSession = false
             if isCameraFound {
                 isCameraFound = false
                 applyReceiverWaitingState()

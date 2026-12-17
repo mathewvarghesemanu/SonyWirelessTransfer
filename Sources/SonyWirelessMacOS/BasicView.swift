@@ -185,6 +185,11 @@ struct BasicView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.large)
                 }
+                if model.canStartTransferNow {
+                    Button("Check for New Photos") { model.startTransferNow() }
+                        .buttonStyle(.link)
+                        .help("Connects again if the camera is still on Send to Computer.")
+                }
             }
         }
     }
