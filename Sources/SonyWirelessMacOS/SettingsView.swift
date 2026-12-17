@@ -20,6 +20,15 @@ struct SettingsView: View {
             Text("Launch automatically after login.")
                 .font(.callout)
                 .foregroundStyle(Color(red: 0.38, green: 0.40, blue: 0.45))
+
+            Divider()
+
+            Toggle("Advanced mode", isOn: $model.isAdvancedMode)
+
+            Text("Shows the camera address, receiver controls, logs and unpairing.")
+                .font(.callout)
+                .foregroundStyle(Color(red: 0.38, green: 0.40, blue: 0.45))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(20)
         .frame(width: showTitle ? 360 : 420, alignment: .leading)

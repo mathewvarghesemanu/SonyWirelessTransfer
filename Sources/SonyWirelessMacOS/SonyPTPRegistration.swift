@@ -22,6 +22,7 @@ final class SonyPTPRegistrar: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceD
         case unsupported
         case rejected(String)
         case cameraRemoved
+        case cancelled
 
         var errorDescription: String? {
             switch self {
@@ -35,6 +36,8 @@ final class SonyPTPRegistrar: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceD
                 return "The camera rejected the registration: \(message)"
             case .cameraRemoved:
                 return "The camera was disconnected during registration."
+            case .cancelled:
+                return "Registration was cancelled."
             }
         }
     }
@@ -54,7 +57,10 @@ final class SonyPTPRegistrar: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceD
     private var finished = false
     private var completion: ((Result<String, Error>) -> Void)?
     private var log: [String] = []
+    /// Called once a Sony camera shows up over USB, before pairing starts.
+    var onCameraFound: (() -> Void)?
 
+    /// Pass `.infinity` as `searchTimeout` to wait until a camera is plugged in.
     init(guid: Data, hostName: String, searchTimeout: TimeInterval = 8) {
         self.guid = guid
         self.hostName = hostName
@@ -68,10 +74,15 @@ final class SonyPTPRegistrar: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceD
             rawValue: ICDeviceTypeMask.camera.rawValue | ICDeviceLocationTypeMask.local.rawValue
         )!
         browser.start()
+        guard searchTimeout.isFinite else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + searchTimeout) { [weak self] in
             guard let self, self.camera == nil else { return }
             self.finish(.failure(Failure.noCamera))
         }
+    }
+
+    func cancel() {
+        finish(.failure(Failure.cancelled))
     }
 
     // MARK: - Flow
@@ -209,6 +220,7 @@ final class SonyPTPRegistrar: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceD
                   let cameraDevice = device as? ICCameraDevice else { return }
             camera = cameraDevice
             log.append("Found \(device.name ?? "Sony camera") over USB (MTP).")
+            onCameraFound?()
             cameraDevice.delegate = self
             cameraDevice.requestOpenSession()
         }

@@ -18,6 +18,9 @@ It has been tested with a Sony A6000 and should also work with other compatible 
   - Newer cameras (tested: ILCE-6400 / A6400): set the camera's USB Connection to MTP. The app pairs through Sony's PTP vendor commands 0x9280/0x9281 via ImageCaptureCore, which works on current macOS without admin rights.
   - Older cameras (A6000 era): if no MTP camera is found, the app falls back to the Mass Storage helper (`sony-guid-setter`).
   - `tools/sony-ptp-register.swift` is a standalone diagnostic for the MTP pairing.
+- Basic mode (default): one screen that pairs on its own when the camera is plugged in over USB (MTP), waits for Send to Computer, shows a progress ring with time left and a preview of the latest photo, and posts a notification when done
+- Automatically resumes after the camera drops off Wi-Fi; files already on the Mac are skipped
+- Advanced mode (switch at the top of the window or in Settings) keeps the manual IP, receiver controls, logs and unpairing
 - Ships as a signed and notarized macOS app bundle and disk image
 
 ## Project Status

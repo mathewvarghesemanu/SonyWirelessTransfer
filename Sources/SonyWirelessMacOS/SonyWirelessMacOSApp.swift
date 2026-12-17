@@ -95,11 +95,17 @@ private struct MenuBarContent: View {
 
             Divider()
 
-            Toggle("Automatic Transfer", isOn: Binding(
-                get: { model.autoTransferEnabled },
-                set: { model.autoTransferEnabled = $0 }
-            ))
-            .disabled(!model.isAutomaticTransferAvailable)
+            if model.isAdvancedMode {
+                Toggle("Automatic Transfer", isOn: Binding(
+                    get: { model.autoTransferEnabled },
+                    set: { model.autoTransferEnabled = $0 }
+                ))
+                .disabled(!model.isAutomaticTransferAvailable)
+            }
+
+            Button("Open Photos Folder") {
+                model.openDestinationFolder()
+            }
 
             Button("Open Window") {
                 NSApp.activate(ignoringOtherApps: true)

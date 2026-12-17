@@ -13,8 +13,63 @@ struct ContentView: View {
     @State private var isUnpairConfirmationPresented = false
 
     var body: some View {
+        Group {
+            if model.isAdvancedMode {
+                advancedBody
+            } else {
+                basicBody
+            }
+        }
+        .background(windowBackground.ignoresSafeArea())
+    }
+
+    private var modePicker: some View {
+        Picker("Mode", selection: Binding(
+            get: { model.isAdvancedMode },
+            set: { model.isAdvancedMode = $0 }
+        )) {
+            Text("Basic").tag(false)
+            Text("Advanced").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 190)
+    }
+
+    private var basicBody: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 10) {
+                Image(systemName: "camera.aperture")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(inkColor)
+                Text("Sony Wireless Transfer")
+                    .font(.system(size: 20, weight: .semibold, design: .rounded))
+                    .foregroundStyle(inkColor)
+                Spacer()
+                modePicker
+                headerIconButton(systemName: "gearshape") {
+                    isSettingsPresented = true
+                }
+                .popover(isPresented: $isSettingsPresented, arrowEdge: .top) {
+                    SettingsView(model: model, showTitle: true)
+                        .frame(width: 320)
+                        .padding(16)
+                }
+            }
+
+            BasicView(model: model)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var advancedBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Spacer()
+                    modePicker
+                }
                 heroCard
                 setupCard
                 receiverCard
@@ -25,7 +80,6 @@ struct ContentView: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
-        .background(windowBackground.ignoresSafeArea())
     }
 
     private var heroCard: some View {

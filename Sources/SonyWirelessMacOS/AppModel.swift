@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UserNotifications
 
 struct LogLine: Identifiable {
     let id = UUID()
@@ -17,8 +18,36 @@ struct KnownCameraRecord: Codable {
     let lastSeenAt: Date
 }
 
+/// What the simple (Basic mode) screen shows.
+enum BasicStatus: Equatable {
+    case needsPairing
+    case pairing
+    case waitingForCamera
+    case connecting
+    case transferring
+    case resuming
+    case finished
+}
+
 @MainActor
 final class AppModel: ObservableObject {
+    /// Basic mode hides the technical controls and runs pairing and transfers on its own.
+    @Published var isAdvancedMode: Bool {
+        didSet {
+            UserDefaults.standard.set(isAdvancedMode, forKey: Keys.isAdvancedMode)
+            appendLog(isAdvancedMode ? "Switched to Advanced mode." : "Switched to Basic mode.")
+            applyBasicModeAutomation()
+        }
+    }
+
+    @Published private(set) var isPairing = false
+    @Published private(set) var friendlyErrorText: String?
+    @Published private(set) var isWaitingToResume = false
+    @Published private(set) var lastFinishedSummary: String?
+    @Published private(set) var lastSavedFileURL: URL?
+    @Published private(set) var sessionSavedCount = 0
+    @Published private(set) var transferRateText = ""
+    @Published private(set) var timeRemainingText = ""
     @Published var destinationPath: String {
         didSet { UserDefaults.standard.set(destinationPath, forKey: Keys.destinationPath) }
     }
@@ -95,9 +124,39 @@ final class AppModel: ObservableObject {
     }
     var menuBarSystemImage: String {
         if isTransferring { return "square.and.arrow.down.fill" }
+        if isWaitingToResume { return "arrow.clockwise" }
         return "camera"
     }
+    var basicStatus: BasicStatus {
+        if isPairing { return .pairing }
+        if !isRegistrationComplete { return .needsPairing }
+        if isTransferring {
+            switch transferProgress.phase {
+            case .listing, .transferring: return .transferring
+            default: return .connecting
+            }
+        }
+        if isWaitingToResume { return .resuming }
+        if lastFinishedSummary != nil { return .finished }
+        return .waitingForCamera
+    }
+
+    var destinationFolderName: String {
+        URL(fileURLWithPath: destinationPath).lastPathComponent
+    }
+
     var menuBarStatusText: String {
+        if !isAdvancedMode {
+            switch basicStatus {
+            case .needsPairing: return "Not paired. Plug the camera in over USB (MTP)."
+            case .pairing: return "Pairing with the camera…"
+            case .waitingForCamera: return "Ready. Choose Send to Computer on the camera."
+            case .connecting: return "Connecting to the camera…"
+            case .transferring: return currentTransferSummary.isEmpty ? "Transferring…" : currentTransferSummary
+            case .resuming: return "Camera disconnected. Press Send to Computer again to continue."
+            case .finished: return lastFinishedSummary ?? "Done."
+            }
+        }
         if isTransferring {
             return currentTransferSummary.isEmpty ? "Transferring…" : currentTransferSummary
         }
@@ -127,6 +186,13 @@ final class AppModel: ObservableObject {
     private let transferRunner = SonyTransfer()
     private let usbRegistration = SonyUSBRegistration()
     private var ptpRegistrar: SonyPTPRegistrar?
+    private var autoPairRegistrar: SonyPTPRegistrar?
+    private var resumeAttempts = 0
+    private var runStartedAt: Date?
+    private var runSavedBytes: UInt64 = 0
+    private var runSavedFiles = 0
+    private var didRequestNotificationPermission = false
+    private var isSessionResetPending = false
     private var recentEventDates: [String: Date] = [:]
     private var automaticTransferTimer: DispatchSourceTimer?
     private var pendingAutomaticTransferWorkItem: DispatchWorkItem?
@@ -150,6 +216,7 @@ final class AppModel: ObservableObject {
         manualIPAddress = defaults.string(forKey: Keys.manualIPAddress) ?? ""
         autoTransferEnabled = defaults.object(forKey: Keys.autoTransferEnabled) as? Bool ?? false
         isRegistrationComplete = defaults.object(forKey: Keys.isRegistrationComplete) as? Bool ?? false
+        isAdvancedMode = defaults.object(forKey: Keys.isAdvancedMode) as? Bool ?? false
         launchAtLoginEnabled = LaunchAtLoginManager.isEnabled()
         knownCamera = Self.loadKnownCamera()
         refreshStatusTexts()
@@ -167,7 +234,193 @@ final class AppModel: ObservableObject {
 
         appendLog("Choose a folder, then use Connect to Computer on the camera. Automatic transfer can keep watching in the background once a known camera is saved.")
         updateAutomaticTransferMonitoring()
+        applyBasicModeAutomation()
     }
+
+    // MARK: - Basic mode
+
+    /// In Basic mode the app pairs, listens and transfers without any buttons.
+    private func applyBasicModeAutomation() {
+        guard !isAdvancedMode else {
+            stopAutoPairing()
+            return
+        }
+
+        guard isRegistrationComplete else {
+            startAutoPairing()
+            return
+        }
+        stopAutoPairing()
+
+        if isAutomaticTransferAvailable {
+            if !autoTransferEnabled {
+                autoTransferEnabled = true
+            }
+        } else if !isTransferring {
+            startListening()
+        }
+    }
+
+    /// Waits for the camera to be plugged in over USB (MTP), then pairs it.
+    func startAutoPairing() {
+        guard autoPairRegistrar == nil, ptpRegistrar == nil, !isRegistrationComplete else { return }
+        friendlyErrorText = nil
+        let registrar = SonyPTPRegistrar(
+            guid: SonyTransfer.sonyInitiatorGUID,
+            hostName: SonyTransfer.sonyInitiatorName,
+            searchTimeout: .infinity
+        )
+        registrar.onCameraFound = { [weak self] in
+            self?.isPairing = true
+            self?.appendLog("Camera plugged in over USB. Pairing…")
+        }
+        autoPairRegistrar = registrar
+        appendLog("Waiting for the camera over USB (USB Connection: MTP) to pair.")
+        registrar.register { [weak self] result in
+            guard let self else { return }
+            self.autoPairRegistrar = nil
+            self.isPairing = false
+            switch result {
+            case .success(let output):
+                self.appendLog(output)
+                self.friendlyErrorText = nil
+                self.markRegistrationComplete(reason: "Paired over USB. Unplug the camera and choose Send to Computer.")
+                self.notify(title: "Camera paired", body: "Unplug the camera, then choose Send to Computer on it.")
+            case .failure(SonyPTPRegistrar.Failure.cancelled):
+                return
+            case .failure(SonyPTPRegistrar.Failure.cameraRemoved):
+                self.appendLog("Camera unplugged before pairing finished.")
+                self.friendlyErrorText = "The camera was unplugged before pairing finished. Plug it in again."
+                self.applyBasicModeAutomation()
+            case .failure(SonyPTPRegistrar.Failure.openSession):
+                self.appendLog("Pairing failed: another app is using the camera.")
+                self.friendlyErrorText = "Another app (Photos or Image Capture) is using the camera. Quit it, then click Try Again."
+            case .failure(SonyPTPRegistrar.Failure.unsupported):
+                self.appendLog("Pairing failed: camera does not support MTP pairing.")
+                self.friendlyErrorText = "This camera can't pair over MTP. Switch to Advanced mode and use Register via USB (Mass Storage)."
+            case .failure(let error):
+                self.appendLog("Pairing failed: \(error.localizedDescription)")
+                self.friendlyErrorText = "Pairing didn't work. Unplug the camera, plug it back in, then click Try Again."
+            }
+        }
+    }
+
+    private func stopAutoPairing() {
+        guard let registrar = autoPairRegistrar else { return }
+        autoPairRegistrar = nil
+        isPairing = false
+        registrar.cancel()
+    }
+
+    func dismissFinishedSummary() {
+        lastFinishedSummary = nil
+    }
+
+    private var shouldAutoResume: Bool {
+        !isAdvancedMode || autoTransferEnabled
+    }
+
+    /// After a drop, check whether the camera is still on Wi-Fi and pick up where it left off.
+    private func scheduleResumeAfterDrop(from ipAddress: String) {
+        guard resumeAttempts < Self.maxResumeAttempts else {
+            appendLog("Camera is not answering. Waiting for Send to Computer again.")
+            return
+        }
+        resumeAttempts += 1
+        let runner = transferRunner
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.resumeDelay * 1_000_000_000))
+            guard let self, self.isWaitingToResume, !self.isTransferring else { return }
+            let reachable = await Task.detached { runner.probeCameraAvailability(at: ipAddress) }.value
+            guard self.isWaitingToResume, !self.isTransferring else { return }
+            if reachable {
+                self.startTransfer(from: ipAddress, reason: "resuming after the connection dropped", isResume: true)
+            } else {
+                self.appendLog("Camera left Wi-Fi. Waiting for Send to Computer again.")
+            }
+        }
+    }
+
+    private func notify(title: String, body: String) {
+        let center = UNUserNotificationCenter.current()
+        let post = {
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        }
+        if didRequestNotificationPermission {
+            post()
+            return
+        }
+        didRequestNotificationPermission = true
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            if granted { post() }
+        }
+    }
+
+    private func updateRateEstimate(with snapshot: TransferProgressSnapshot) {
+        guard let runStartedAt, snapshot.phase == .transferring else {
+            transferRateText = ""
+            timeRemainingText = ""
+            return
+        }
+        let partial = snapshot.currentFileBytes < snapshot.currentFileTotalBytes ? snapshot.currentFileBytes : 0
+        let bytes = Double(runSavedBytes + partial)
+        let elapsed = Date().timeIntervalSince(runStartedAt)
+        guard elapsed > 2, bytes > 0 else {
+            transferRateText = ""
+            timeRemainingText = "Estimating time left…"
+            return
+        }
+        let rate = bytes / elapsed
+        transferRateText = "\(Self.byteFormatter.string(fromByteCount: Int64(rate)))/s"
+
+        let remainingFiles = max(0, snapshot.totalFiles - snapshot.completedFiles)
+        guard runSavedFiles > 0, remainingFiles > 0 else {
+            timeRemainingText = remainingFiles == 0 ? "" : "Estimating time left…"
+            return
+        }
+        let averageFileBytes = Double(runSavedBytes) / Double(runSavedFiles)
+        let secondsLeft = (Double(remainingFiles) * averageFileBytes - Double(partial)) / rate
+        timeRemainingText = Self.describeTimeLeft(max(0, secondsLeft))
+    }
+
+    private static func describeTimeLeft(_ seconds: Double) -> String {
+        if seconds < 60 { return "Less than a minute left" }
+        let minutes = Int((seconds / 60).rounded())
+        if minutes < 60 { return "About \(minutes) min left" }
+        let hours = minutes / 60
+        let rest = minutes % 60
+        return rest == 0 ? "About \(hours) h left" : "About \(hours) h \(rest) min left"
+    }
+
+    static func friendlyMessage(for error: Error) -> String {
+        if let error = error as? SonyTransferError {
+            switch error {
+            case .destinationMissing:
+                return "The save folder is missing. Switch to Advanced mode to choose another folder."
+            case .invalidIPAddress:
+                return "That camera address doesn't look right."
+            case .connectionFailed:
+                return "Can't reach the camera on Wi-Fi. On the camera, choose Send to Computer."
+            case .protocolError:
+                return "The camera stopped responding. It may have left Wi-Fi."
+            case .fileWriteFailed:
+                return "Couldn't save a photo. Check the save folder and free disk space."
+            }
+        }
+        return "The connection to the camera was lost."
+    }
+
+    private static let maxResumeAttempts = 5
+    private static let resumeDelay: TimeInterval = 4
+    private static let byteFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.countStyle = .file
+        return formatter
+    }()
 
     func refreshDependencyStatus() {
         appendLog("Sony PTP/IP receiver is built in and ready.")
@@ -221,6 +474,7 @@ final class AppModel: ObservableObject {
     }
 
     func registerCameraViaUSB() {
+        stopAutoPairing()
         guard ptpRegistrar == nil else { return }
         appendLog("Starting USB registration. Set the camera's USB Connection to MTP and plug it in.")
         let registrar = SonyPTPRegistrar(
@@ -277,6 +531,10 @@ final class AppModel: ObservableObject {
     func unpairCamera() {
         removeKnownCamera()
         appendLog("Unpaired. Set the camera's USB Connection to MTP, plug it in and click Register via USB to pair again.")
+        lastFinishedSummary = nil
+        isWaitingToResume = false
+        friendlyErrorText = nil
+        applyBasicModeAutomation()
     }
 
     func setLaunchAtLoginEnabled(_ enabled: Bool) {
@@ -348,7 +606,11 @@ final class AppModel: ObservableObject {
             appendLog("\(label) seen at \(event.sourceAddress).")
         }
 
-        confirmDetectedCamera(from: event, shouldAutoTransfer: autoTransferEnabled && isAutomaticTransferAvailable && isKnownMatch)
+        let basicFirstTransfer = !isAdvancedMode && isRegistrationComplete && !isTransferring
+        confirmDetectedCamera(
+            from: event,
+            shouldAutoTransfer: basicFirstTransfer || (autoTransferEnabled && isAutomaticTransferAvailable && isKnownMatch)
+        )
     }
 
     private func handleAutomaticKnownCameraDetection(from event: SSDPDiscoveryEvent, lastSeenAt: Date) {
@@ -402,11 +664,27 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func startTransfer(from ipAddress: String, reason: String) {
+    private func startTransfer(from ipAddress: String, reason: String, isResume: Bool = false) {
         guard !isTransferring else {
             appendLog("Ignoring transfer request for \(ipAddress) because a transfer is already running.")
             return
         }
+
+        if !isResume {
+            resumeAttempts = 0
+        }
+        // A new session only replaces the last result once it actually saves a file,
+        // so a quick re-check that finds nothing new keeps "N files saved" on screen.
+        if !isResume && !isWaitingToResume {
+            isSessionResetPending = true
+        }
+        isWaitingToResume = false
+        friendlyErrorText = nil
+        runStartedAt = Date()
+        runSavedBytes = 0
+        runSavedFiles = 0
+        transferRateText = ""
+        timeRemainingText = ""
 
         cancelAutomaticTransferScheduling()
         didRememberKnownCameraDuringCurrentTransfer = false
@@ -437,11 +715,26 @@ final class AppModel: ObservableObject {
                 Task { @MainActor [weak self] in
                     self?.transferProgress = snapshot
                     self?.currentTransferSummary = Self.describeProgress(snapshot)
+                    self?.updateRateEstimate(with: snapshot)
                 }
             },
             firstDownloadedFile: { [weak self] identity in
                 Task { @MainActor [weak self] in
                     self?.rememberKnownCameraAfterFirstDownload(from: ipAddress, identity: identity)
+                }
+            },
+            fileSaved: { [weak self] url, bytes in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if self.isSessionResetPending {
+                        self.isSessionResetPending = false
+                        self.sessionSavedCount = 0
+                        self.lastFinishedSummary = nil
+                    }
+                    self.runSavedBytes += bytes
+                    self.runSavedFiles += 1
+                    self.sessionSavedCount += 1
+                    self.lastSavedFileURL = url
                 }
             }
         ) { [weak self] result in
@@ -468,6 +761,25 @@ final class AppModel: ObservableObject {
                         skippedExisting: outcome.skippedExisting
                     )
                     self.currentTransferSummary = "Finished. \(outcome.downloadedImages) image(s), \(outcome.downloadedMovies) movie(s), \(outcome.skippedExisting) skipped."
+                    self.resumeAttempts = 0
+                    let newFiles = outcome.downloadedImages + outcome.downloadedMovies
+                    if self.isSessionResetPending {
+                        self.isSessionResetPending = false
+                        if self.lastFinishedSummary == nil {
+                            self.lastFinishedSummary = "Everything is already on this Mac"
+                        }
+                    } else if self.sessionSavedCount > 0 {
+                        let noun = self.sessionSavedCount == 1 ? "file" : "files"
+                        self.lastFinishedSummary = "\(self.sessionSavedCount) new \(noun) saved"
+                        if newFiles > 0 {
+                            self.notify(
+                                title: "Transfer complete",
+                                body: "\(self.sessionSavedCount) new \(noun) saved to \(self.destinationFolderName)."
+                            )
+                        }
+                    } else {
+                        self.lastFinishedSummary = "Everything is already on this Mac"
+                    }
                     let trimmedOutput = outcome.output.trimmingCharacters(in: .whitespacesAndNewlines)
                     if trimmedOutput.isEmpty {
                         self.appendLog("Transfer finished successfully.")
@@ -477,6 +789,19 @@ final class AppModel: ObservableObject {
                 case .failure(let error):
                     self.currentTransferSummary = "Transfer failed."
                     self.appendLog("Transfer failed: \(error.localizedDescription)")
+                    self.friendlyErrorText = Self.friendlyMessage(for: error)
+                    if self.shouldAutoResume, !Self.isLocalError(error) {
+                        self.isWaitingToResume = true
+                        self.scheduleResumeAfterDrop(from: ipAddress)
+                    }
+                }
+                self.transferRateText = ""
+                self.timeRemainingText = ""
+                self.runStartedAt = nil
+
+                if !self.isAdvancedMode && !self.isAutomaticTransferAvailable {
+                    self.isCameraFound = false
+                    self.startListening()
                 }
 
                 if self.autoTransferEnabled {
@@ -487,6 +812,14 @@ final class AppModel: ObservableObject {
 
                 self.didRememberKnownCameraDuringCurrentTransfer = false
             }
+        }
+    }
+
+    private static func isLocalError(_ error: Error) -> Bool {
+        guard let error = error as? SonyTransferError else { return false }
+        switch error {
+        case .destinationMissing, .fileWriteFailed, .invalidIPAddress: return true
+        case .connectionFailed, .protocolError: return false
         }
     }
 
@@ -541,6 +874,7 @@ final class AppModel: ObservableObject {
         if !wasComplete {
             appendLog(reason)
         }
+        applyBasicModeAutomation()
     }
 
     private func updateAutomaticTransferMonitoring() {
@@ -841,5 +1175,6 @@ final class AppModel: ObservableObject {
         static let autoTransferEnabled = "autoTransferEnabled"
         static let isRegistrationComplete = "isRegistrationComplete"
         static let knownCamera = "knownCamera"
+        static let isAdvancedMode = "isAdvancedMode"
     }
 }
