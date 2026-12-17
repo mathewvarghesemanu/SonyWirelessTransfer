@@ -1,7 +1,7 @@
 # Sony Wireless Transfer
 
 <p align="center">
-  <img src="docs/SonyWirelessTransfer.png" alt="Sony Wireless Transfer screenshot" width="760">
+  <img src="docs/BasicMode.png" alt="Sony Wireless Transfer in Basic mode, downloading only the new photos" width="420">
 </p>
 
 Sony Wireless Transfer is a native macOS app for Sony cameras that still support **Send to Computer** over Wi-Fi.
